@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Four-Bar Coupler Synthesis — ME252</title>
+  <link rel="stylesheet" href="styles.css"/>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════
+     LEFT PANEL — Input / Controls
+     ═══════════════════════════════════════════════════ -->
+<aside id="left-panel">
+
+  <div class="section-hdr" style="--hdr-col:var(--cyan)">SYNTHESIS INPUT</div>
+
+  <!-- Mode -->
+  <div class="card">
+    <div class="card-title">Precision Points</div>
+    <div style="display:flex;gap:6px;">
+      <button class="btn-secondary mode-btn" id="btn4pt" onclick="setMode(4)">4-Point</button>
+      <button class="btn-secondary mode-btn" id="btn5pt" onclick="setMode(5)">5-Point</button>
+    </div>
+    <div style="margin-top:8px;" class="badge-row" id="example-badges"></div>
+  </div>
+
+  <!-- Point coordinate inputs -->
+  <div class="card" id="points-card">
+    <div class="card-title">Coordinates</div>
+    <div id="point-inputs"></div>
+    <div class="hint-text">Click canvas · Right-click=remove · Alt-drag=pan · Scroll=zoom</div>
+  </div>
+
+  <!-- Solve -->
+  <div class="card">
+    <button class="btn-primary" id="solve-btn" onclick="solve()">▶ SYNTHESIZE</button>
+    <div class="btn-row">
+      <button class="btn-secondary" onclick="clearAll()">Clear</button>
+      <button class="btn-secondary" onclick="exportCSV()">Export CSV</button>
+    </div>
+    <div id="progress-wrap"><div id="progress-bar"><div id="progress-fill"></div></div></div>
+    <div id="solve-status"></div>
+  </div>
+
+  <!-- Display toggles -->
+  <div class="card">
+    <div class="card-title">Display</div>
+    <div class="toggle-row"><input type="checkbox" id="tog-trail"     checked onchange="redraw()"><label for="tog-trail">Animation trail</label></div>
+    <div class="toggle-row"><input type="checkbox" id="tog-triangle"  checked onchange="redraw()"><label for="tog-triangle">Coupler triangle</label></div>
+    <div class="toggle-row"><input type="checkbox" id="tog-errors"    checked onchange="redraw()"><label for="tog-errors">Error markers</label></div>
+    <div class="toggle-row"><input type="checkbox" id="tog-allcurves"       onchange="redraw()"><label for="tog-allcurves">All curves</label></div>
+    <div class="toggle-row"><input type="checkbox" id="tog-velocity"        onchange="redraw()"><label for="tog-velocity">Velocity vector</label></div>
+    <div class="toggle-row"><input type="checkbox" id="tog-construct"       onchange="redraw()"><label for="tog-construct">Bisectors</label></div>
+  </div>
+
+</aside>
+
+<!-- Collapse left -->
+<button class="collapse-btn" id="collapse-left" onclick="togglePanel('left')">◀</button>
+
+<!-- ═══════════════════════════════════════════════════
+     CANVAS
+     ═══════════════════════════════════════════════════ -->
+<div id="canvas-wrap">
+  <canvas id="mechanismCanvas"></canvas>
+  <div id="status-bar">Click canvas to place precision points</div>
+</div>
+
+<!-- Collapse right -->
+<button class="collapse-btn" id="collapse-right" onclick="togglePanel('right')">▶</button>
+
+<!-- ═══════════════════════════════════════════════════
+     RIGHT PANEL — Results / Animation
+     ═══════════════════════════════════════════════════ -->
+<aside id="right-panel">
+
+  <div class="section-hdr" style="--hdr-col:var(--green)">
+    MECHANISMS <span id="mech-count" class="mech-count-badge"></span>
+  </div>
+
+  <ul id="mech-list"></ul>
+
+  <!-- Telemetry -->
+  <div class="card" id="telemetry">
+    <div class="card-title">Telemetry</div>
+    <div class="tele-row"><span class="tele-label">RMSE</span>     <span class="tele-value" id="tel-rmse">—</span></div>
+    <div class="tele-row"><span class="tele-label">maxErr</span>   <span class="tele-value" id="tel-maxerr">—</span></div>
+    <div class="tele-row"><span class="tele-label">θ (deg)</span>  <span class="tele-value" id="tel-theta">—</span></div>
+    <div class="tele-row"><span class="tele-label">P</span>        <span class="tele-value" id="tel-P">—</span></div>
+    <div class="tele-row"><span class="tele-label">g/a/b/c</span>  <span class="tele-value" id="tel-links">—</span></div>
+    <div class="tele-row"><span class="tele-label">|vP|</span>     <span class="tele-value" id="tel-vel">—</span></div>
+  </div>
+
+  <!-- Animation -->
+  <div class="card">
+    <div class="card-title">Animation</div>
+    <div class="btn-row" style="margin-bottom:8px;">
+      <button class="btn-secondary" id="play-btn" onclick="togglePlay()">⏸ Pause</button>
+      <button class="btn-secondary" onclick="resetAnim()">↺ Reset</button>
+    </div>
+    <label>Speed <span id="speed-label" style="float:right;font-family:monospace;">25%</span></label>
+    <input type="range" id="speed-slider" min="1" max="200" value="25" oninput="updateSpeed(this.value)"/>
+  </div>
+
+  <!-- Legend -->
+  <div class="card">
+    <div class="card-title">Legend</div>
+    <div class="toggle-row"><span class="legend-swatch" style="background:var(--cyan);"></span>Coupler curve (active)</div>
+    <div class="toggle-row"><span class="legend-swatch" style="background:var(--orange);"></span>Crank (O₂→A)</div>
+    <div class="toggle-row"><span class="legend-swatch" style="background:var(--cyan);opacity:.6;"></span>Coupler (A→B)</div>
+    <div class="toggle-row"><span class="legend-swatch" style="background:var(--pink);"></span>Follower (B→O₄)</div>
+    <div class="toggle-row"><span class="legend-swatch" style="background:var(--orange);border-radius:50%;"></span>Fitted positions</div>
+    <div class="toggle-row"><span class="legend-swatch" style="background:var(--green);border-radius:50%;"></span>Precision points</div>
+    <div class="toggle-row"><span class="legend-swatch" style="background:#fff;border-radius:50%;"></span>Coupler point P</div>
+  </div>
+
+</aside>
+
+<!-- ═══════════════════════════════════════════════════
+     BOTTOM PANEL — Parameter Tuning
+     ═══════════════════════════════════════════════════ -->
+<div id="bottom-panel">
+  <div id="bottom-panel-inner">
+
+    <div class="tune-section-hdr">
+      LINKAGE TUNING
+      <span class="tune-badge" id="tuning-active-badge" style="display:none">ACTIVE</span>
+    </div>
+
+    <!-- Parameter sliders -->
+    <div id="tuning-sliders">
+
+      <div class="tune-group">
+        <div class="tune-group-title" style="color:var(--orange)">Link Lengths</div>
+        <div class="tune-row">
+          <label class="tune-label">g</label>
+          <input type="range" class="tune-slider" id="tun-g" min="-100" max="100" value="0" oninput="onTuneSlider('g',this.value)">
+          <span class="tune-val" id="tval-g">0</span>
+        </div>
+        <div class="tune-row">
+          <label class="tune-label">a</label>
+          <input type="range" class="tune-slider" id="tun-a" min="-100" max="100" value="0" oninput="onTuneSlider('a',this.value)">
+          <span class="tune-val" id="tval-a">0</span>
+        </div>
+        <div class="tune-row">
+          <label class="tune-label">b</label>
+          <input type="range" class="tune-slider" id="tun-b" min="-100" max="100" value="0" oninput="onTuneSlider('b',this.value)">
+          <span class="tune-val" id="tval-b">0</span>
+        </div>
+        <div class="tune-row">
+          <label class="tune-label">c</label>
+          <input type="range" class="tune-slider" id="tun-c" min="-100" max="100" value="0" oninput="onTuneSlider('c',this.value)">
+          <span class="tune-val" id="tval-c">0</span>
+        </div>
+      </div>
+
+      <div class="tune-group">
+        <div class="tune-group-title" style="color:var(--cyan)">Coupler Point</div>
+        <div class="tune-row">
+          <label class="tune-label">ux</label>
+          <input type="range" class="tune-slider" id="tun-ux" min="-100" max="100" value="0" oninput="onTuneSlider('ux',this.value)">
+          <span class="tune-val" id="tval-ux">0</span>
+        </div>
+        <div class="tune-row">
+          <label class="tune-label">uy</label>
+          <input type="range" class="tune-slider" id="tun-uy" min="-100" max="100" value="0" oninput="onTuneSlider('uy',this.value)">
+          <span class="tune-val" id="tval-uy">0</span>
+        </div>
+      </div>
+
+      <div class="tune-group">
+        <div class="tune-group-title" style="color:var(--blue)">Ground Pivot O₂</div>
+        <div class="tune-row">
+          <label class="tune-label">x0</label>
+          <input type="range" class="tune-slider" id="tun-x0" min="-100" max="100" value="0" oninput="onTuneSlider('x0',this.value)">
+          <span class="tune-val" id="tval-x0">0</span>
+        </div>
+        <div class="tune-row">
+          <label class="tune-label">y0</label>
+          <input type="range" class="tune-slider" id="tun-y0" min="-100" max="100" value="0" oninput="onTuneSlider('y0',this.value)">
+          <span class="tune-val" id="tval-y0">0</span>
+        </div>
+        <div class="tune-row">
+          <label class="tune-label">γ</label>
+          <input type="range" class="tune-slider" id="tun-gamma" min="-180" max="180" value="0" oninput="onTuneSlider('gamma',this.value)">
+          <span class="tune-val" id="tval-gamma">0°</span>
+        </div>
+      </div>
+
+      <div class="tune-group tune-group--reset">
+        <div class="tune-readout" id="tune-readout">—</div>
+        <button class="btn-secondary" style="width:100%;margin-top:6px;" onclick="resetTuning()">↺ Reset tuning</button>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
